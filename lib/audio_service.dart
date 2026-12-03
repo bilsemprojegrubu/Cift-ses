@@ -1,0 +1,38 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+
+class OutputDevice {
+  final int id;
+  final String name;
+  final String type;
+  const OutputDevice(this.id, this.name, this.type);
+
+  String get label => '$name ($type)';
+}
+
+/// Android'de yerel (Kotlin) koda köprü. Masaüstü henüz desteklenmiyor.
+class AudioService {
+  static const _channel = MethodChannel('cift_ses/audio');
+
+  static bool get supported => Platform.isAndroid;
+
+  Future<List<OutputDevice>> listOutputs() async {
+    final raw = await _channel.invokeListMethod<Map>('listOutputs') ?? [];
+    return raw
+        .map((m) => OutputDevice(
+              m['id'] as int,
+              m['name'] as String,
+              m['type'] as String,
+            ))
+        .toList();
+  }
+
+  Future<void> playTone(List<int> deviceIds) =>
+      _channel.invokeMethod('playTone', {'deviceIds': deviceIds});
+
+  Future<void> playFile(String path, List<int> deviceIds) =>
+      _channel.invokeMethod('playFile', {'path': path, 'deviceIds': deviceIds});
+
+  Future<void> stop() => _channel.invokeMethod('stop');
+}

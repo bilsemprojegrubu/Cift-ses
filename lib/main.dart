@@ -1,0 +1,182 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'audio_service.dart';
+
+void main() => runApp(const CiftSesApp());
+
+class CiftSesApp extends StatelessWidget {
+  const CiftSesApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Çift Ses',
+      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
+      darkTheme: ThemeData(
+        colorSchemeSeed: Colors.indigo,
+        brightness: Brightness.dark,
+        useMaterial3: true,
+      ),
+      home: const HomePage(),
+    );
+  }
+}
+
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  final _audio = AudioService();
+  List<OutputDevice> _devices = [];
+  final Set<int> _selected = {};
+  String? _filePath;
+  bool _playing = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (AudioService.supported) _refresh();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final d = await _audio.listOutputs();
+      setState(() {
+        _devices = d;
+        _selected.removeWhere((id) => !d.any((x) => x.id == id));
+        _error = null;
+      });
+    } catch (e) {
+      setState(() => _error = '$e');
+    }
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    try {
+      await action();
+      setState(() {
+        _playing = true;
+        _error = null;
+      });
+    } catch (e) {
+      setState(() => _error = '$e');
+    }
+  }
+
+  Future<void> _pickFile() async {
+    final f = await FilePicker.pickFile(type: FileType.audio);
+    final path = f?.path;
+    if (path != null) setState(() => _filePath = path);
+  }
+
+  Future<void> _stop() async {
+    await _audio.stop();
+    setState(() => _playing = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ids = _selected.toList();
+    final ready = ids.length >= 2;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Çift Ses'),
+        actions: [
+          if (AudioService.supported)
+            IconButton(
+              tooltip: 'Cihazları yenile',
+              onPressed: _refresh,
+              icon: const Icon(Icons.refresh),
+            ),
+        ],
+      ),
+      body: !AudioService.supported
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'Masaüstü sürümü henüz hazır değil.\nŞimdilik sadece Android çalışıyor.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                const Text(
+                  '1. Önce iki kulaklığı/hoparlörü telefona bağla.\n'
+                  '2. Aşağıdan iki çıkış seç.\n'
+                  '3. Test sesi ya da kendi müzik dosyanı çal.',
+                ),
+                const SizedBox(height: 16),
+                if (_devices.isEmpty)
+                  const Text("Hiç ses çıkışı bulunamadı. Yenile'ye bas."),
+                ..._devices.map(
+                  (d) => CheckboxListTile(
+                    value: _selected.contains(d.id),
+                    title: Text(d.name),
+                    subtitle: Text(d.type),
+                    onChanged: (v) => setState(() {
+                      if (v == true) {
+                        _selected.add(d.id);
+                      } else {
+                        _selected.remove(d.id);
+                      }
+                    }),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (!ready)
+                  const Text(
+                    'En az 2 çıkış seçmelisin.',
+                    style: TextStyle(color: Colors.orange),
+                  ),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed:
+                      ready ? () => _run(() => _audio.playTone(ids)) : null,
+                  icon: const Icon(Icons.volume_up),
+                  label: const Text('Test sesi çal'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _pickFile,
+                  icon: const Icon(Icons.audio_file),
+                  label: Text(_filePath == null
+                      ? 'Müzik dosyası seç'
+                      : _filePath!.split('/').last),
+                ),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: ready && _filePath != null
+                      ? () => _run(() => _audio.playFile(_filePath!, ids))
+                      : null,
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('Müziği ikisinden birden çal'),
+                ),
+                const SizedBox(height: 8),
+                if (_playing)
+                  FilledButton.tonalIcon(
+                    onPressed: _stop,
+                    icon: const Icon(Icons.stop),
+                    label: const Text('Durdur'),
+                  ),
+                if (_error != null) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    'Hata: $_error',
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ],
+              ],
+            ),
+    );
+  }
+}
