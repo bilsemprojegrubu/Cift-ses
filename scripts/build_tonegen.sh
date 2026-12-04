@@ -18,8 +18,12 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 class MainActivity : FlutterActivity() {
+    companion object { @Volatile var started = false }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (started) return
+        started = true
         Thread {
             val sr = 44100
             val min = AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
