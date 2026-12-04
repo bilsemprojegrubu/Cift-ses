@@ -1,0 +1,68 @@
+name: Android derleme ve emülatör testi
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+      # Kotlin kodunun gerçekten derlendiğini burada görürüz.
+      - run: flutter build apk --debug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cift-ses-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+
+      - name: KVM'yi etkinleştir
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Emülatörde aç ve kontrol et
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install -r build/app/outputs/flutter-apk/app-debug.apk
+            adb logcat -c
+            adb shell am start -n com.bilsem.cift_ses/.MainActivity
+            sleep 15
+            adb exec-out screencap -p > ekran1.png
+            adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml ui.xml
+            adb logcat -d > logcat.txt
+            if grep -q "FATAL EXCEPTION" logcat.txt; then echo "COKME VAR"; grep -A20 "FATAL EXCEPTION" logcat.txt; exit 1; fi
+            echo "Çökme yok"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-ciktilari
+          path: |
+            ekran1.png
+            ui.xml
+            logcat.txt
