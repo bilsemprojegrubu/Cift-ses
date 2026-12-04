@@ -142,6 +142,28 @@ capture_round 1
 capture_round 2
 capture_round 3
 
+echo "== Sınırlama sondası: ses yakalamadan ÖNCE çalmaya başlamışsa =="
+adb shell am force-stop $TONE; sleep 2
+adb shell am start -n $TONE/.MainActivity >/dev/null; sleep 6
+adb shell am start -n $APP/.MainActivity >/dev/null; sleep 3
+adb logcat -c
+tap "Telefonun sesini yakala"; sleep 4
+tap "Start now" || tap "Şimdi başlat" || tap "button_start" || tap "Başlat"
+sleep 10
+adb logcat -d > logcat_p1.txt
+LA=$(grep -o "yakalanan ses seviyesi=[0-9.eE-]*" logcat_p1.txt | sed 's/.*=//' | sort -g | tail -1)
+echo "-- SONDA A: ses yakalamadan önce başlamıştı. En yüksek seviye: ${LA:-yok}"
+adb logcat -c
+adb shell am force-stop $TONE; sleep 2
+adb shell am start -n $TONE/.MainActivity >/dev/null; sleep 10
+adb shell am start -n $APP/.MainActivity >/dev/null; sleep 2
+adb logcat -d > logcat_p2.txt
+LB=$(grep -o "yakalanan ses seviyesi=[0-9.eE-]*" logcat_p2.txt | sed 's/.*=//' | sort -g | tail -1)
+echo "-- SONDA B: aynı yakalama sürerken ses yeniden başlatıldı. En yüksek seviye: ${LB:-yok}"
+python3 -c "import sys; sys.exit(0 if float('${LA:-0}')>0.01 else 1)" && echo "BİLGİ: önceden çalan ses de yakalandı" || echo "BİLGİ: ÖNCEDEN ÇALAN SES YAKALANMADI (sınırlama doğrulandı)"
+python3 -c "import sys; sys.exit(0 if float('${LB:-0}')>0.01 else 1)" && pass "Ses yeniden başlayınca yakalanıyor (seviye $LB)" || fail "Ses yeniden başlayınca da yakalanmadı"
+tap "Arka plan modunu durdur"; sleep 3
+
 echo "== İki çıkışa aynı anda test sesi =="
 adb logcat -c
 tap "Diğer"; sleep 1
@@ -159,7 +181,7 @@ print('   | iki GERÇEK çıkış bu emülatörde yok; sadece hoparlör yönlend
 sys.exit(0 if ok else 1)
 PY
 
-adb logcat -d > logcat3.txt; cat logcat_r1.txt logcat_r2.txt logcat_r3.txt logcat2.txt logcat3.txt > logcat_all.txt
+adb logcat -d > logcat3.txt; cat logcat_r1.txt logcat_r2.txt logcat_r3.txt logcat_p1.txt logcat_p2.txt logcat2.txt logcat3.txt > logcat_all.txt
 if grep -q "FATAL EXCEPTION" logcat_all.txt; then fail "Çökme var"; grep -A25 "FATAL EXCEPTION" logcat_all.txt | head -40; else pass "Çökme yok"; fi
 
 echo "== ÖZET: $FAILS başarısız =="

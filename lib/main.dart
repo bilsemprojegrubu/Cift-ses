@@ -212,7 +212,7 @@ class _HomePageState extends State<HomePage> {
                           const SizedBox(height: 4),
                           Text(_level > 0.001
                               ? 'Ses yakalanıyor'
-                              : 'Ses gelmiyor (hiçbir şey çalmıyor ya da çalan uygulama sesini yakalatmıyor)'),
+                              : 'Ses gelmiyor. Müzik/video yakalama başlamadan önce çalıyorduysa durdurup tekrar başlat. Yine gelmiyorsa o uygulama sesini yakalatmıyor olabilir.'),
                         ],
                       ],
                     ),
