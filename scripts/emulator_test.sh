@@ -91,7 +91,20 @@ capture_round() {
   tap "Telefonun sesini yakala"
   sleep 4
   tap "Start now" || tap "Şimdi başlat" || tap "button_start" || tap "Başlat"
-  sleep 12
+  if [ "$n" = 1 ]; then
+    echo "-- Sıra: ÖNCE yakalama başladı, SONRA başka uygulama ses çalmaya başlıyor --"
+    adb shell am start -n $TONE/.MainActivity >/dev/null
+    sleep 10
+    adb shell am start -n $APP/.MainActivity >/dev/null
+    sleep 3
+  else
+    echo "-- Sıra: başka uygulama ZATEN çalıyordu, SONRA yakalama başladı --"
+    sleep 12
+  fi
+  echo "-- ses ilkesi / yakalama kayıtları --"
+  adb shell dumpsys media.audio_policy 2>&1 | grep -i -E "submix|loopback|capture|policy mix|mix " | cut -c1-200 | head -14
+  echo "-- oynatıcılar (cihaz) --"
+  adb shell dumpsys audio 2>&1 | grep "AudioPlaybackConfiguration" | grep started | cut -c1-170
   if [ "$n" = 1 ]; then
     echo "-- yakalama sırasında oynatıcılar --"
     adb shell dumpsys audio 2>&1 | grep -E "AudioPlaybackConfiguration" | grep -E "started" | cut -c1-200
@@ -102,6 +115,10 @@ capture_round() {
     adb shell dumpsys activity services $APP | grep -q "isForeground=true" && pass "Servis ön planda (arka planda çalışır)" || fail "Servis ön planda değil"
   fi
   adb logcat -d > logcat_r$n.txt
+  echo "-- ses seviyesi örnekleri (tur $n) --"
+  grep -o "yakalanan ses seviyesi=[0-9.eE-]*" logcat_r$n.txt | head -8
+  echo "-- ses sistemi uyarıları (tur $n) --"
+  grep -E " (E|W) (AudioFlinger|AudioPolicy|AudioPolicyManager|AudioRecord|AudioTrack|RemoteSubmix|audio_hw_primary)" logcat_r$n.txt | cut -c1-200 | head -10
   local maxl
   maxl=$(grep -o "yakalanan ses seviyesi=[0-9.eE-]*" logcat_r$n.txt | sed 's/.*=//' | sort -g | tail -1)
   echo "-- Tur $n: en yüksek yakalanan ses seviyesi: ${maxl:-yok}"
@@ -119,6 +136,8 @@ sys.exit(0 if m and m.group(1)==m.group(2) else 1)" && pass "Tur $n: yakalanan s
   adb shell dumpsys activity services $APP | grep -q "CaptureService" && fail "Tur $n: servis durmadı" || pass "Tur $n: servis durdu"
 }
 
+adb shell am force-stop $TONE
+sleep 2
 capture_round 1
 capture_round 2
 capture_round 3
