@@ -114,7 +114,7 @@ class CaptureService : Service() {
                         .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                         .build()
                 )
-                .setBufferSizeInBytes(minOut * 2)
+                .setBufferSizeInBytes(minOut)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                 .build()
@@ -125,7 +125,7 @@ class CaptureService : Service() {
         if (tracks.isEmpty()) throw IllegalStateException("Çıkış cihazı bulunamadı")
 
         val inMs = (minIn * 2) / 4 * 1000 / SAMPLE_RATE
-        val outMs = (minOut * 2) / 4 * 1000 / SAMPLE_RATE
+        val outMs = minOut / 4 * 1000 / SAMPLE_RATE
         Log.i(TAG, "tampon: yakalama=${inMs}ms, çıkış=${outMs}ms, ek gecikme (en fazla)=${inMs + outMs}ms")
 
         running = true
@@ -153,7 +153,7 @@ class CaptureService : Service() {
                 }
                 if (now - lastLog > 1000) {
                     lastLog = now
-                    Log.i(TAG, "yakalanan ses seviyesi=$level")
+                    Log.i(TAG, "yakalanan ses seviyesi=$level tampon-bosalma=${tracks.sumOf { it.underrunCount }}")
                 }
             }
         }.also { it.start() }

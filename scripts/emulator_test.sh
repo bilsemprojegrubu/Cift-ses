@@ -47,6 +47,16 @@ PY
   echo "BULUNAMADI: $1"; return 1
 }
 
+# Düğme ekranda yoksa aşağı kaydırıp tekrar dener.
+tap_scroll() {
+  for i in 1 2 3 4; do
+    tap "$1" && return 0
+    adb shell input swipe 160 500 160 150 300
+    sleep 1
+  done
+  return 1
+}
+
 echo "== Kurulum =="
 adb install -r "$APK" >/dev/null && pass "Çift Ses kuruldu" || fail "Çift Ses kurulamadı"
 adb install -r "$TONEAPK" >/dev/null && pass "Ses üreten test uygulaması kuruldu" || fail "tonegen kurulamadı"
@@ -77,7 +87,8 @@ screen_has "Ses yakalan" && pass "Arayüz: 'Ses yakalanıyor' yazıyor" || fail 
 adb shell dumpsys activity services $APP | grep -q "isForeground=true" && pass "Servis ön planda (arka planda çalışır)" || fail "Servis ön planda değil"
 
 adb logcat -d > logcat.txt
-echo "-- Gecikme (tampon) --"; grep "CiftSes.*tampon" logcat.txt | tail -1 | sed 's/.*CiftSes *: *//'
+echo "-- Gecikme (tampon) --"; grep "CiftSes.*ek gecikme" logcat.txt | tail -1 | sed 's/.*CiftSes *: *//'
+echo "-- Tampon boşalması (0 olmalı) --"; grep -o "tampon-bosalma=[0-9]*" logcat.txt | tail -1
 MAXL=$(grep -o "yakalanan ses seviyesi=[0-9.eE-]*" logcat.txt | sed 's/.*=//' | sort -g | tail -1)
 echo "-- En yüksek yakalanan ses seviyesi: ${MAXL:-yok}"
 python3 -c "import sys; sys.exit(0 if float('${MAXL:-0}')>0.01 else 1)" && pass "Başka uygulamanın sesi yakalandı (seviye $MAXL)" || fail "Başka uygulamanın sesi yakalanamadı"
@@ -95,7 +106,7 @@ adb shell dumpsys activity services $APP | grep -q "CaptureService" && fail "Ser
 echo "== İki çıkışa aynı anda test sesi =="
 adb logcat -c
 tap "Diğer"; sleep 1
-tap "test sesi çal"; sleep 4
+tap_scroll "test sesi çal"; sleep 4
 adb logcat -d > logcat2.txt
 grep "CiftSes.*test sesi çıkış" logcat2.txt | sed 's/.*CiftSes *: *//'
 python3 - <<'PY' && pass "İki ayrı çıkış, istenen iki ayrı cihaza yönlendirildi" || fail "İki çıkış doğru yönlendirilmedi"
