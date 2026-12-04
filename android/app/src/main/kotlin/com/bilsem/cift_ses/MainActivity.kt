@@ -1,12 +1,19 @@
 package com.bilsem.cift_ses
 
+import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaPlayer
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -22,6 +29,13 @@ import kotlin.math.sin
 class MainActivity : FlutterActivity() {
     private val players = mutableListOf<MediaPlayer>()
     private val tracks = mutableListOf<AudioTrack>()
+    private var pendingResult: MethodChannel.Result? = null
+    private var pendingIds: IntArray = IntArray(0)
+
+    private companion object {
+        const val REQ_PERMS = 100
+        const val REQ_CAPTURE = 101
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -48,10 +62,69 @@ class MainActivity : FlutterActivity() {
                     stopAll()
                     result.success(null)
                 }
+                "startCapture" -> {
+                    pendingIds = call.argument<List<Int>>("deviceIds")!!.toIntArray()
+                    pendingResult = result
+                    requestPermsThenCapture()
+                }
+                "stopCapture" -> {
+                    stopService(Intent(this, CaptureService::class.java))
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         } catch (e: Exception) {
             result.error("AUDIO_ERROR", e.message, null)
+        }
+    }
+
+    private fun requestPermsThenCapture() {
+        val needed = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        val missing = needed.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) askProjection()
+        else ActivityCompat.requestPermissions(this, missing.toTypedArray(), REQ_PERMS)
+    }
+
+    private fun askProjection() {
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        @Suppress("DEPRECATION")
+        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_PERMS) return
+        // Bildirim izni reddedilse de servis çalışır; mikrofon (ses yakalama) şart.
+        val micIdx = permissions.indexOf(Manifest.permission.RECORD_AUDIO)
+        val micDenied = micIdx >= 0 && grantResults[micIdx] != PackageManager.PERMISSION_GRANTED
+        if (micDenied) {
+            pendingResult?.error("DENIED", "Ses yakalama için mikrofon izni gerekli", null)
+            pendingResult = null
+        } else {
+            askProjection()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_CAPTURE) return
+        val res = pendingResult
+        pendingResult = null
+        if (resultCode == RESULT_OK && data != null) {
+            val svc = Intent(this, CaptureService::class.java)
+                .putExtra(CaptureService.EXTRA_RESULT_CODE, resultCode)
+                .putExtra(CaptureService.EXTRA_DATA, data)
+                .putExtra(CaptureService.EXTRA_DEVICE_IDS, pendingIds)
+            ContextCompat.startForegroundService(this, svc)
+            res?.success(null)
+        } else {
+            res?.error("DENIED", "Ses yakalama izni verilmedi", null)
         }
     }
 

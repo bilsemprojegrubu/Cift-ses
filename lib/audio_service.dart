@@ -35,4 +35,11 @@ class AudioService {
       _channel.invokeMethod('playFile', {'path': path, 'deviceIds': deviceIds});
 
   Future<void> stop() => _channel.invokeMethod('stop');
+
+  /// Telefondaki diğer uygulamaların sesini yakalayıp seçili çıkışlara verir.
+  /// Arka planda (bildirimli bir servisle) çalışmaya devam eder.
+  Future<void> startCapture(List<int> deviceIds) =>
+      _channel.invokeMethod('startCapture', {'deviceIds': deviceIds});
+
+  Future<void> stopCapture() => _channel.invokeMethod('stopCapture');
 }

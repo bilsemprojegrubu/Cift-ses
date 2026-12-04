@@ -36,6 +36,7 @@ class _HomePageState extends State<HomePage> {
   final Set<int> _selected = {};
   String? _filePath;
   bool _playing = false;
+  bool _capturing = false;
   String? _error;
 
   @override
@@ -73,6 +74,23 @@ class _HomePageState extends State<HomePage> {
     final f = await FilePicker.pickFile(type: FileType.audio);
     final path = f?.path;
     if (path != null) setState(() => _filePath = path);
+  }
+
+  Future<void> _toggleCapture(List<int> ids) async {
+    try {
+      if (_capturing) {
+        await _audio.stopCapture();
+        setState(() => _capturing = false);
+      } else {
+        await _audio.startCapture(ids);
+        setState(() {
+          _capturing = true;
+          _error = null;
+        });
+      }
+    } catch (e) {
+      setState(() => _error = '$e');
+    }
   }
 
   Future<void> _stop() async {
@@ -135,9 +153,42 @@ class _HomePageState extends State<HomePage> {
                 const SizedBox(height: 8),
                 if (!ready)
                   const Text(
-                    'En az 2 çıkış seçmelisin.',
+                    'Test sesi ve müzik için en az 2 çıkış seçmelisin.',
                     style: TextStyle(color: Colors.orange),
                   ),
+                const SizedBox(height: 8),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Arka plan modu',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          "Telefonda başka bir uygulamada (YouTube, Spotify...) çalan sesi "
+                          "yakalayıp seçtiğin çıkışlara verir. Uygulamayı kapatsan da "
+                          "bildirimle arka planda çalışır.\n\n"
+                          "İpucu: Telefonun zaten kullandığı kulaklığı seçme, onda ses "
+                          "iki kez çalar. Sadece ikinci kulaklığı seç.",
+                        ),
+                        const SizedBox(height: 8),
+                        FilledButton.icon(
+                          onPressed: _capturing || ids.isNotEmpty
+                              ? () => _toggleCapture(ids)
+                              : null,
+                          icon: Icon(_capturing ? Icons.stop : Icons.headphones),
+                          label: Text(_capturing
+                              ? 'Arka plan modunu durdur'
+                              : 'Telefonun sesini yakala ve ver'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 8),
                 FilledButton.icon(
                   onPressed:
