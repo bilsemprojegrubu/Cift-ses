@@ -59,6 +59,7 @@ class CaptureService : Service() {
     private fun startCapture(resultCode: Int, data: Intent, deviceIds: IntArray) {
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val proj = mpm.getMediaProjection(resultCode, data)
+            ?: throw IllegalStateException("Ekran yakalama başlatılamadı")
         // Android 14+ bu geri çağrının kayıtlı olmasını ister.
         proj.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
