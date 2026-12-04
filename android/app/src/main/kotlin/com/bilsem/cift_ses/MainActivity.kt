@@ -149,7 +149,7 @@ class MainActivity : FlutterActivity() {
         AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Bluetooth (arama)"
         AudioDeviceInfo.TYPE_USB_DEVICE,
         AudioDeviceInfo.TYPE_USB_HEADSET -> "USB"
-        else -> "Diğer"
+        else -> "Diğer (tür ${type})"
     }
 
     private fun deviceById(id: Int): AudioDeviceInfo {

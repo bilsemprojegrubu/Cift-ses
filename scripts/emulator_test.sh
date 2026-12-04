@@ -64,9 +64,16 @@ adb shell pm grant $APP android.permission.RECORD_AUDIO
 adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
 adb logcat -c
 
+echo "== Teşhis: sahte ikinci çıkış mümkün mü? =="
+adb shell cmd audio help 2>&1 | head -40
+adb shell dumpsys audio 2>&1 | grep -i -E "^ *(Devices|device)|speaker|usb|wired|headset|bluetooth|a2dp" | head -20
+
 echo "== Başka bir uygulama ses çalıyor =="
 adb shell am start -n $TONE/.MainActivity >/dev/null
 sleep 6
+echo "-- tonegen çalıyor mu? --"
+adb shell pidof $TONE || echo "tonegen süreci YOK"
+adb shell dumpsys audio 2>&1 | grep -i -E "AudioPlaybackConfiguration|state:|u/pid" | head -8
 adb shell am start -n $APP/.MainActivity >/dev/null
 sleep 8
 echo "-- Çift Ses ekranı --"; show
@@ -79,6 +86,8 @@ tap "Telefonun sesini yakala"
 sleep 4
 tap "Start now" || tap "Şimdi başlat" || tap "button_start" || tap "Başlat"
 sleep 10
+echo "-- yakalama sırasında oynatıcılar --"
+adb shell dumpsys audio 2>&1 | grep -i -E "AudioPlaybackConfiguration|state:|u/pid" | head -12
 echo "-- Yakalama sırasında ekran --"; show
 adb exec-out screencap -p > ekran2.png
 
