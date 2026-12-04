@@ -87,7 +87,7 @@ sleep 1
 probe() {
   echo "== Sonda ($1): ses yakalamadan ÖNCE çalmaya başlamışsa =="
   adb shell am force-stop $TONE; sleep 2
-  adb shell am start -n $TONE/.MainActivity >/dev/null; sleep 6
+  adb shell am start -n $TONE/.MainActivity >/dev/null; sleep ${2:-6}
   adb shell am start -n $APP/.MainActivity >/dev/null; sleep 3
   adb logcat -c
   tap "Telefonun sesini yakala"; sleep 4
@@ -167,6 +167,7 @@ capture_round 1
 capture_round 2
 capture_round 3
 probe "sonra: yakalama turlarından sonra"
+probe "UZUN: ses yakalamadan 90 sn önce başlamıştı" 90
 
 
 echo "== İki çıkışa aynı anda test sesi =="
