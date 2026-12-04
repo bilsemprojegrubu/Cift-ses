@@ -47,16 +47,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: |
-            adb install -r build/app/outputs/flutter-apk/app-debug.apk
-            adb logcat -c
-            adb shell am start -n com.bilsem.cift_ses/.MainActivity
-            sleep 15
-            adb exec-out screencap -p > ekran1.png
-            adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml ui.xml
-            adb logcat -d > logcat.txt
-            if grep -q "FATAL EXCEPTION" logcat.txt; then echo "COKME VAR"; grep -A20 "FATAL EXCEPTION" logcat.txt; exit 1; fi
-            echo "Çökme yok"
+          script: bash scripts/emulator_test.sh
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -64,5 +55,6 @@ jobs:
           name: emulator-ciktilari
           path: |
             ekran1.png
+            ekran2.png
             ui.xml
             logcat.txt
