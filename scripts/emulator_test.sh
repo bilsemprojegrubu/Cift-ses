@@ -84,6 +84,30 @@ tap "Telefon hoparlörü" || tap "Diğer"
 sleep 1
 
 # Yakalama turu: başlat, 12 sn bekle, en yüksek seviyeyi oku, durdur.
+probe() {
+  echo "== Sonda ($1): ses yakalamadan ÖNCE çalmaya başlamışsa =="
+  adb shell am force-stop $TONE; sleep 2
+  adb shell am start -n $TONE/.MainActivity >/dev/null; sleep 6
+  adb shell am start -n $APP/.MainActivity >/dev/null; sleep 3
+  adb logcat -c
+  tap "Telefonun sesini yakala"; sleep 4
+  tap "Start now" || tap "Şimdi başlat" || tap "button_start" || tap "Başlat"
+  sleep 10
+  adb logcat -d > logcat_p1.txt
+  LA=$(grep -o "yakalanan ses seviyesi=[0-9.eE-]*" logcat_p1.txt | sed 's/.*=//' | sort -g | tail -1)
+  echo "-- SONDA A [$1]: ses yakalamadan önce başlamıştı. En yüksek seviye: ${LA:-yok}"
+  adb logcat -c
+  adb shell am force-stop $TONE; sleep 2
+  adb shell am start -n $TONE/.MainActivity >/dev/null; sleep 10
+  adb shell am start -n $APP/.MainActivity >/dev/null; sleep 2
+  adb logcat -d > logcat_p2.txt
+  LB=$(grep -o "yakalanan ses seviyesi=[0-9.eE-]*" logcat_p2.txt | sed 's/.*=//' | sort -g | tail -1)
+  echo "-- SONDA B [$1]: aynı yakalama sürerken ses yeniden başlatıldı. En yüksek seviye: ${LB:-yok}"
+  python3 -c "import sys; sys.exit(0 if float('${LA:-0}')>0.01 else 1)" && echo "BİLGİ [$1]: önceden çalan ses de yakalandı" || echo "BİLGİ [$1]: ÖNCEDEN ÇALAN SES YAKALANMADI"
+  python3 -c "import sys; sys.exit(0 if float('${LB:-0}')>0.01 else 1)" && pass "[$1] Ses yeniden başlayınca yakalanıyor (seviye $LB)" || fail "[$1] Ses yeniden başlayınca da yakalanmadı"
+  tap "Arka plan modunu durdur"; sleep 3
+}
+
 capture_round() {
   local n=$1
   echo "== Yakalama turu $n =="
@@ -136,33 +160,14 @@ sys.exit(0 if m and m.group(1)==m.group(2) else 1)" && pass "Tur $n: yakalanan s
   adb shell dumpsys activity services $APP | grep -q "CaptureService" && fail "Tur $n: servis durmadı" || pass "Tur $n: servis durdu"
 }
 
+probe "taze: hiç yakalama yapılmadan önce"
 adb shell am force-stop $TONE
 sleep 2
 capture_round 1
 capture_round 2
 capture_round 3
+probe "sonra: yakalama turlarından sonra"
 
-echo "== Sınırlama sondası: ses yakalamadan ÖNCE çalmaya başlamışsa =="
-adb shell am force-stop $TONE; sleep 2
-adb shell am start -n $TONE/.MainActivity >/dev/null; sleep 6
-adb shell am start -n $APP/.MainActivity >/dev/null; sleep 3
-adb logcat -c
-tap "Telefonun sesini yakala"; sleep 4
-tap "Start now" || tap "Şimdi başlat" || tap "button_start" || tap "Başlat"
-sleep 10
-adb logcat -d > logcat_p1.txt
-LA=$(grep -o "yakalanan ses seviyesi=[0-9.eE-]*" logcat_p1.txt | sed 's/.*=//' | sort -g | tail -1)
-echo "-- SONDA A: ses yakalamadan önce başlamıştı. En yüksek seviye: ${LA:-yok}"
-adb logcat -c
-adb shell am force-stop $TONE; sleep 2
-adb shell am start -n $TONE/.MainActivity >/dev/null; sleep 10
-adb shell am start -n $APP/.MainActivity >/dev/null; sleep 2
-adb logcat -d > logcat_p2.txt
-LB=$(grep -o "yakalanan ses seviyesi=[0-9.eE-]*" logcat_p2.txt | sed 's/.*=//' | sort -g | tail -1)
-echo "-- SONDA B: aynı yakalama sürerken ses yeniden başlatıldı. En yüksek seviye: ${LB:-yok}"
-python3 -c "import sys; sys.exit(0 if float('${LA:-0}')>0.01 else 1)" && echo "BİLGİ: önceden çalan ses de yakalandı" || echo "BİLGİ: ÖNCEDEN ÇALAN SES YAKALANMADI (sınırlama doğrulandı)"
-python3 -c "import sys; sys.exit(0 if float('${LB:-0}')>0.01 else 1)" && pass "Ses yeniden başlayınca yakalanıyor (seviye $LB)" || fail "Ses yeniden başlayınca da yakalanmadı"
-tap "Arka plan modunu durdur"; sleep 3
 
 echo "== İki çıkışa aynı anda test sesi =="
 adb logcat -c
