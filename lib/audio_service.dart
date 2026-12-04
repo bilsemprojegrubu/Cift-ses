@@ -42,4 +42,8 @@ class AudioService {
       _channel.invokeMethod('startCapture', {'deviceIds': deviceIds});
 
   Future<void> stopCapture() => _channel.invokeMethod('stopCapture');
+
+  /// Yakalanan sesin anlık seviyesi (0.0 - 1.0). 0 ise ses gelmiyor demektir.
+  Future<double> captureLevel() async =>
+      await _channel.invokeMethod<double>('captureLevel') ?? 0.0;
 }

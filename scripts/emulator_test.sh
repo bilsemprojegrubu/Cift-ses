@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# Emülatörde uygulamayı açar, izinleri verir, arka plan modunu başlatır ve sonucu loga yazar.
+# Emülatörde Çift Ses'i uçtan uca dener ve her kontrolü PASS/FAIL olarak loga yazar.
 set -u
 APP=com.bilsem.cift_ses
+TONE=test.tone.tonegen
 APK=build/app/outputs/flutter-apk/app-debug.apk
+TONEAPK=/tmp/tonegen/build/app/outputs/flutter-apk/app-debug.apk
+FAILS=0
+
+pass() { echo "PASS: $1"; }
+fail() { echo "FAIL: $1"; FAILS=$((FAILS+1)); }
 
 dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1; }
 
-show() {  # ekrandaki yazıları listeler
+show() {
   dump
   python3 - <<'PY'
 import re
@@ -21,8 +27,11 @@ for v in seen: print('   |', v.replace('&#10;',' / '))
 PY
 }
 
-tap() {  # $1: yazı/açıklama/id içinde geçen metin; bulursa dokunur
+screen_has() { dump; grep -qi -- "$1" ui.xml; }
+
+tap() {
   dump
+  rm -f /tmp/xy
   python3 - "$1" > /tmp/xy <<'PY'
 import re,sys
 key=sys.argv[1].lower()
@@ -39,34 +48,67 @@ PY
 }
 
 echo "== Kurulum =="
-adb install -r "$APK"
+adb install -r "$APK" >/dev/null && pass "Çift Ses kuruldu" || fail "Çift Ses kurulamadı"
+adb install -r "$TONEAPK" >/dev/null && pass "Ses üreten test uygulaması kuruldu" || fail "tonegen kurulamadı"
 adb shell pm grant $APP android.permission.RECORD_AUDIO
 adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
 adb logcat -c
-adb shell am start -n $APP/.MainActivity
-sleep 12
-echo "== 1. Açılış ekranı =="; show
+
+echo "== Başka bir uygulama ses çalıyor =="
+adb shell am start -n $TONE/.MainActivity >/dev/null
+sleep 6
+adb shell am start -n $APP/.MainActivity >/dev/null
+sleep 8
+echo "-- Çift Ses ekranı --"; show
 adb exec-out screencap -p > ekran1.png
 
-echo "== 2. İlk çıkışı seç =="
+echo "== Arka plan modu: 1. çıkışı seç ve başlat =="
 tap "Telefon hoparlörü" || tap "Diğer"
 sleep 1
-echo "== 3. Arka plan modunu başlat =="
 tap "Telefonun sesini yakala"
 sleep 4
-echo "-- sistem iznine bakılıyor --"; show
 tap "Start now" || tap "Şimdi başlat" || tap "button_start" || tap "Başlat"
-sleep 6
-echo "== 4. Sonuç ekranı =="; show
+sleep 10
+echo "-- Yakalama sırasında ekran --"; show
 adb exec-out screencap -p > ekran2.png
 
-echo "== 5. Servis çalışıyor mu? =="
-adb shell dumpsys activity services $APP | grep -E "ServiceRecord|isForeground|foregroundServiceType" | head
-adb logcat -d > logcat.txt
-echo "== 6. İlgili log satırları =="
-grep -E "CaptureService|AudioRecord|AudioPlaybackCapture|MediaProjection|AudioTrack" logcat.txt | grep -i -E "error|exception|fail|denied|start" | head -20
+screen_has "Arka plan modunu durdur" && pass "Arayüz: arka plan modu açık görünüyor" || fail "Arayüz: arka plan modu açılmadı"
+screen_has "Ses yakalan" && pass "Arayüz: 'Ses yakalanıyor' yazıyor" || fail "Arayüz: ses yakalanmıyor"
+adb shell dumpsys activity services $APP | grep -q "isForeground=true" && pass "Servis ön planda (arka planda çalışır)" || fail "Servis ön planda değil"
 
-if grep -q "FATAL EXCEPTION" logcat.txt; then
-  echo "== ÇÖKME VAR =="; grep -A25 "FATAL EXCEPTION" logcat.txt; exit 1
-fi
-echo "Çökme yok"
+adb logcat -d > logcat.txt
+echo "-- Gecikme (tampon) --"; grep "CiftSes.*tampon" logcat.txt | tail -1 | sed 's/.*CiftSes *: *//'
+MAXL=$(grep -o "yakalanan ses seviyesi=[0-9.eE-]*" logcat.txt | sed 's/.*=//' | sort -g | tail -1)
+echo "-- En yüksek yakalanan ses seviyesi: ${MAXL:-yok}"
+python3 -c "import sys; sys.exit(0 if float('${MAXL:-0}')>0.01 else 1)" && pass "Başka uygulamanın sesi yakalandı (seviye $MAXL)" || fail "Başka uygulamanın sesi yakalanamadı"
+R=$(grep "CiftSes.*çıkış 1:" logcat.txt | tail -1)
+echo "-- $R"
+echo "$R" | python3 -c "
+import re,sys
+m=re.search(r'istenen cihaz=(\d+) gerçek yönlendirilen=(\d+)',sys.stdin.read())
+sys.exit(0 if m and m.group(1)==m.group(2) else 1)" && pass "Yakalanan ses istenen çıkış cihazına yönlendirildi" || fail "Yönlendirme istenen cihaza gitmedi"
+
+echo "== Arka plan modunu durdur =="
+tap "Arka plan modunu durdur"; sleep 3
+adb shell dumpsys activity services $APP | grep -q "CaptureService" && fail "Servis durmadı" || pass "Servis durdu"
+
+echo "== İki çıkışa aynı anda test sesi =="
+adb logcat -c
+tap "Diğer"; sleep 1
+tap "test sesi çal"; sleep 4
+adb logcat -d > logcat2.txt
+grep "CiftSes.*test sesi çıkış" logcat2.txt | sed 's/.*CiftSes *: *//'
+python3 - <<'PY' && pass "İki ayrı çıkış, istenen iki ayrı cihaza yönlendirildi" || fail "İki çıkış doğru yönlendirilmedi"
+import re,sys
+t=open('logcat2.txt',encoding='utf-8',errors='ignore').read()
+m=re.findall(r'test sesi çıkış \d+: istenen cihaz=(\d+) gerçek yönlendirilen=(\d+)',t)
+ok = len(m)>=2 and all(a==b for a,b in m) and len({a for a,_ in m})>=2
+print('   |', m)
+sys.exit(0 if ok else 1)
+PY
+
+adb logcat -d > logcat3.txt; cat logcat.txt logcat2.txt logcat3.txt > logcat_all.txt
+if grep -q "FATAL EXCEPTION" logcat_all.txt; then fail "Çökme var"; grep -A25 "FATAL EXCEPTION" logcat_all.txt | head -40; else pass "Çökme yok"; fi
+
+echo "== ÖZET: $FAILS başarısız =="
+[ "$FAILS" -eq 0 ]

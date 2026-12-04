@@ -67,6 +67,7 @@ class MainActivity : FlutterActivity() {
                     pendingResult = result
                     requestPermsThenCapture()
                 }
+                "captureLevel" -> result.success(CaptureService.level.toDouble())
                 "stopCapture" -> {
                     stopService(Intent(this, CaptureService::class.java))
                     result.success(null)
@@ -209,6 +210,12 @@ class MainActivity : FlutterActivity() {
             tracks.add(track)
         }
         tracks.forEach { it.play() }
+        Thread {
+            Thread.sleep(500)
+            tracks.forEachIndexed { i, t ->
+                android.util.Log.i("CiftSes", "test sesi çıkış ${i + 1}: istenen cihaz=${deviceIds[i]} gerçek yönlendirilen=${t.routedDevice?.id}")
+            }
+        }.start()
     }
 
     private fun stopAll() {

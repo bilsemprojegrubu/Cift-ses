@@ -17,6 +17,9 @@ import android.media.AudioTrack
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.IBinder
+import android.os.Process
+import android.util.Log
+import kotlin.math.sqrt
 
 /**
  * Arka planda çalışır: telefondaki diğer uygulamaların sesini yakalar
@@ -26,6 +29,7 @@ class CaptureService : Service() {
     private var projection: MediaProjection? = null
     private var record: AudioRecord? = null
     private val tracks = mutableListOf<AudioTrack>()
+    private val wantedIds = mutableListOf<Int>()
     @Volatile private var running = false
     private var worker: Thread? = null
 
@@ -77,6 +81,7 @@ class CaptureService : Service() {
             .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
             .addMatchingUsage(AudioAttributes.USAGE_GAME)
             .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+            .excludeUid(Process.myUid()) // kendi çıkışımızı yakalayıp döngüye girmesin
             .build()
         val minIn = AudioRecord.getMinBufferSize(
             SAMPLE_RATE, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT
@@ -115,18 +120,41 @@ class CaptureService : Service() {
                 .build()
             track.setPreferredDevice(device)
             tracks.add(track)
+            wantedIds.add(id)
         }
         if (tracks.isEmpty()) throw IllegalStateException("Çıkış cihazı bulunamadı")
 
+        val inMs = (minIn * 2) / 4 * 1000 / SAMPLE_RATE
+        val outMs = (minOut * 2) / 4 * 1000 / SAMPLE_RATE
+        Log.i(TAG, "tampon: yakalama=${inMs}ms, çıkış=${outMs}ms, ek gecikme (en fazla)=${inMs + outMs}ms")
+
         running = true
+        level = 0f
         rec.startRecording()
         tracks.forEach { it.play() }
         worker = Thread {
             val buf = ShortArray(minIn / 2)
+            var routedLogged = false
+            var lastLog = 0L
+            val t0 = System.currentTimeMillis()
             while (running) {
                 val n = rec.read(buf, 0, buf.size)
                 if (n <= 0) continue
                 tracks.forEach { it.write(buf, 0, n) }
+                var sum = 0.0
+                for (i in 0 until n) sum += buf[i].toDouble() * buf[i]
+                level = (sqrt(sum / n) / 32768.0).toFloat()
+                val now = System.currentTimeMillis()
+                if (!routedLogged && now - t0 > 500) {
+                    routedLogged = true
+                    tracks.forEachIndexed { i, t ->
+                        Log.i(TAG, "çıkış ${i + 1}: istenen cihaz=${wantedIds[i]} gerçek yönlendirilen=${t.routedDevice?.id}")
+                    }
+                }
+                if (now - lastLog > 1000) {
+                    lastLog = now
+                    Log.i(TAG, "yakalanan ses seviyesi=$level")
+                }
             }
         }.also { it.start() }
     }
@@ -143,6 +171,8 @@ class CaptureService : Service() {
             it.release()
         }
         tracks.clear()
+        wantedIds.clear()
+        level = 0f
         projection?.stop()
         projection = null
     }
@@ -166,6 +196,9 @@ class CaptureService : Service() {
     }
 
     companion object {
+        const val TAG = "CiftSes"
+        /** Son yakalanan ses bloğunun seviyesi (0.0 - 1.0). Arayüz bunu gösterir. */
+        @Volatile var level: Float = 0f
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_DATA = "data"
         const val EXTRA_DEVICE_IDS = "deviceIds"

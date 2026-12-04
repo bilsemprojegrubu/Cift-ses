@@ -34,6 +34,9 @@ jobs:
           name: cift-ses-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
 
+      - name: Ses üreten test uygulamasını derle
+        run: bash scripts/build_tonegen.sh
+
       - name: KVM'yi etkinleştir
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -57,4 +60,4 @@ jobs:
             ekran1.png
             ekran2.png
             ui.xml
-            logcat.txt
+            logcat_all.txt

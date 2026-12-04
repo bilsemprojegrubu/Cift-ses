@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -37,6 +39,8 @@ class _HomePageState extends State<HomePage> {
   String? _filePath;
   bool _playing = false;
   bool _capturing = false;
+  double _level = 0;
+  Timer? _levelTimer;
   String? _error;
 
   @override
@@ -80,9 +84,18 @@ class _HomePageState extends State<HomePage> {
     try {
       if (_capturing) {
         await _audio.stopCapture();
-        setState(() => _capturing = false);
+        _levelTimer?.cancel();
+        setState(() {
+          _capturing = false;
+          _level = 0;
+        });
       } else {
         await _audio.startCapture(ids);
+        _levelTimer?.cancel();
+        _levelTimer = Timer.periodic(const Duration(milliseconds: 500), (_) async {
+          final l = await _audio.captureLevel();
+          if (mounted) setState(() => _level = l);
+        });
         setState(() {
           _capturing = true;
           _error = null;
@@ -96,6 +109,12 @@ class _HomePageState extends State<HomePage> {
   Future<void> _stop() async {
     await _audio.stop();
     setState(() => _playing = false);
+  }
+
+  @override
+  void dispose() {
+    _levelTimer?.cancel();
+    super.dispose();
   }
 
   @override
@@ -185,6 +204,16 @@ class _HomePageState extends State<HomePage> {
                               ? 'Arka plan modunu durdur'
                               : 'Telefonun sesini yakala ve ver'),
                         ),
+                        if (_capturing) ...[
+                          const SizedBox(height: 8),
+                          LinearProgressIndicator(
+                            value: (_level * 8).clamp(0.0, 1.0),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(_level > 0.001
+                              ? 'Ses yakalanıyor'
+                              : 'Ses gelmiyor (hiçbir şey çalmıyor ya da çalan uygulama sesini yakalatmıyor)'),
+                        ],
                       ],
                     ),
                   ),
