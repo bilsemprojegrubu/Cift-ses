@@ -8,7 +8,9 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -61,3 +63,20 @@ jobs:
             ekran2.png
             ui.xml
             logcat_all.txt
+
+      # Testler geçtiyse hızlı (release) APK'yı derle ve sabit indirme bağlantısına koy.
+      - name: Release APK derle
+        if: success()
+        run: flutter build apk --release
+
+      - name: İndirme sayfasına koy (Releases > son-surum)
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk cift-ses.apk
+          gh release delete son-surum --yes --cleanup-tag || true
+          gh release create son-surum cift-ses.apk \
+            --title "Çift Ses - son sürüm" \
+            --notes "Otomatik derlendi: ${{ github.sha }}. Telefona indirip kur (bilinmeyen kaynaklara izin vermen gerekebilir)." \
+            --target ${{ github.sha }}
