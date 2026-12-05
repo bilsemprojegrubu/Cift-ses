@@ -56,6 +56,8 @@ class CaptureService : Service() {
             val ids = intent.getIntArrayExtra(EXTRA_DEVICE_IDS) ?: IntArray(0)
             startCapture(resultCode, data, ids)
         } catch (e: Exception) {
+            Log.e(TAG, "başlatılamadı", e)
+            lastError = e.message ?: e.toString()
             stopSelf()
         }
         return START_NOT_STICKY
@@ -73,6 +75,19 @@ class CaptureService : Service() {
         }, null)
         projection = proj
 
+        // Ses kısmı ilk denemede açılamazsa (bazen ilk kez açılırken olabiliyor) bir kez daha dene.
+        // İzin (projeksiyon) aynı kalır, kullanıcıya tekrar sorulmaz.
+        try {
+            startAudio(proj, deviceIds)
+        } catch (e: Exception) {
+            Log.w(TAG, "ses ilk denemede açılamadı, tekrar deneniyor: ${e.message}")
+            releaseAudio()
+            Thread.sleep(300)
+            startAudio(proj, deviceIds)
+        }
+    }
+
+    private fun startAudio(proj: MediaProjection, deviceIds: IntArray) {
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         // Telefonun kendi ses hızı (genelde 48000). Aynısını kullanınca dönüşüm (ek gecikme + pil) olmaz.
         val sr = am.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 48000
@@ -102,6 +117,7 @@ class CaptureService : Service() {
             .setBufferSizeInBytes(maxOf(minIn * 2, chunkFrames * 4 * 4))
             .build()
         record = rec
+        if (rec.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("Ses yakalayıcı açılamadı")
 
         val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         val minOut = AudioTrack.getMinBufferSize(
@@ -143,6 +159,10 @@ class CaptureService : Service() {
         level = 0f
         latencyMs = -1
         rec.startRecording()
+        if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+            throw IllegalStateException("Ses yakalama başlamadı")
+        }
+        active = true
         worker = Thread {
             // Ses iş parçacığı: takılma olmasın diye yüksek öncelik (pil maliyeti yok, sadece sıra önceliği).
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
@@ -237,6 +257,13 @@ class CaptureService : Service() {
     }
 
     private fun stopCapture() {
+        releaseAudio()
+        projection?.stop()
+        projection = null
+    }
+
+    private fun releaseAudio() {
+        active = false
         running = false
         worker?.join(500)
         worker = null
@@ -251,8 +278,6 @@ class CaptureService : Service() {
         wantedIds.clear()
         level = 0f
         latencyMs = -1
-        projection?.stop()
-        projection = null
     }
 
     private fun buildNotification(): Notification {
@@ -279,6 +304,10 @@ class CaptureService : Service() {
         @Volatile var level: Float = 0f
         /** Ölçülen gerçek ek gecikme (ms); -1 = henüz ölçülemedi. */
         @Volatile var latencyMs: Int = -1
+        /** Yakalama şu an gerçekten çalışıyor mu. */
+        @Volatile var active: Boolean = false
+        /** Son başlatma hatası (ekranda gösterilir); null = hata yok. */
+        @Volatile var lastError: String? = null
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_DATA = "data"
         const val EXTRA_DEVICE_IDS = "deviceIds"

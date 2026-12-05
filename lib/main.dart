@@ -96,12 +96,23 @@ class _HomePageState extends State<HomePage> {
         _levelTimer = Timer.periodic(const Duration(milliseconds: 500), (_) async {
           final l = await _audio.captureLevel();
           final ms = await _audio.captureLatency();
-          if (mounted) {
+          final st = await _audio.captureStatus();
+          if (!mounted) return;
+          if (!st.active && st.error != null) {
+            // Servis bir hatayla kapandı: gizleme, göster.
+            _levelTimer?.cancel();
             setState(() {
-              _level = l;
-              _latency = ms;
+              _capturing = false;
+              _level = 0;
+              _latency = -1;
+              _error = 'Arka plan modu başlatılamadı: ${st.error}';
             });
+            return;
           }
+          setState(() {
+            _level = l;
+            _latency = ms;
+          });
         });
         setState(() {
           _capturing = true;

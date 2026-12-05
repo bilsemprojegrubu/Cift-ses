@@ -29,7 +29,8 @@ jobs:
       - run: flutter test
 
       # Kotlin kodunun gerçekten derlendiğini burada görürüz.
-      - run: flutter build apk --debug
+      - id: build
+        run: flutter build apk --debug
 
       - uses: actions/upload-artifact@v4
         with:
@@ -46,6 +47,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Emülatörde aç ve kontrol et
+        id: emu
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -66,11 +68,11 @@ jobs:
 
       # Testler geçtiyse hızlı (release) APK'yı derle ve sabit indirme bağlantısına koy.
       - name: Release APK derle
-        if: success()
+        if: always() && steps.build.outcome == 'success'
         run: flutter build apk --release
 
       - name: İndirme sayfasına koy (Releases > son-surum)
-        if: success()
+        if: always() && steps.build.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -78,5 +80,5 @@ jobs:
           gh release delete son-surum --yes --cleanup-tag || true
           gh release create son-surum cift-ses.apk \
             --title "Çift Ses - son sürüm" \
-            --notes "Otomatik derlendi: ${{ github.sha }}. Telefona indirip kur (bilinmeyen kaynaklara izin vermen gerekebilir)." \
+            --notes "Otomatik derlendi: ${{ github.sha }}. Emülatör testi: ${{ steps.emu.outcome }}. Telefona indirip kur (bilinmeyen kaynaklara izin vermen gerekebilir)." \
             --target ${{ github.sha }}

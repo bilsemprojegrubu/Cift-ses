@@ -94,6 +94,8 @@ probe() {
   tap "Start now" || tap "Şimdi başlat" || tap "button_start" || tap "Başlat"
   sleep 10
   adb logcat -d > logcat_p1.txt
+  grep -E "(E|W) CiftSes" logcat_p1.txt | cut -c1-200 | head -8
+  grep -A6 "E CiftSes" logcat_p1.txt | head -14
   LA=$(grep -o "yakalanan ses seviyesi=[0-9.eE-]*" logcat_p1.txt | sed 's/.*=//' | sort -g | tail -1)
   echo "-- SONDA A [$1]: ses yakalamadan önce başlamıştı. En yüksek seviye: ${LA:-yok}"
   adb logcat -c
@@ -140,6 +142,7 @@ capture_round() {
     adb shell dumpsys activity services $APP | grep -q "isForeground=true" && pass "Servis ön planda (arka planda çalışır)" || fail "Servis ön planda değil"
   fi
   adb logcat -d > logcat_r$n.txt
+  grep -E "(E|W) CiftSes" logcat_r$n.txt | cut -c1-200 | head -5
   echo "-- ses seviyesi örnekleri (tur $n) --"
   grep -o "yakalanan ses seviyesi=[0-9.eE-]*" logcat_r$n.txt | head -8
   echo "-- ses sistemi uyarıları (tur $n) --"

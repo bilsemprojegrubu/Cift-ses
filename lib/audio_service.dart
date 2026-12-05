@@ -47,6 +47,12 @@ class AudioService {
   Future<double> captureLevel() async =>
       await _channel.invokeMethod<double>('captureLevel') ?? 0.0;
 
+  /// Yakalama durumu: çalışıyor mu, son hata ne.
+  Future<({bool active, String? error})> captureStatus() async {
+    final m = await _channel.invokeMapMethod<String, dynamic>('captureStatus') ?? {};
+    return (active: m['active'] == true, error: m['error'] as String?);
+  }
+
   /// Ölçülen gerçek ek gecikme (ms). -1 ise henüz ölçülemedi.
   Future<int> captureLatency() async =>
       await _channel.invokeMethod<int>('captureLatency') ?? -1;

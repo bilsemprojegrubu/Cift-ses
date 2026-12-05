@@ -69,6 +69,9 @@ class MainActivity : FlutterActivity() {
                 }
                 "captureLevel" -> result.success(CaptureService.level.toDouble())
                 "captureLatency" -> result.success(CaptureService.latencyMs)
+                "captureStatus" -> result.success(
+                    mapOf("active" to CaptureService.active, "error" to CaptureService.lastError)
+                )
                 "stopCapture" -> {
                     stopService(Intent(this, CaptureService::class.java))
                     result.success(null)
@@ -119,6 +122,7 @@ class MainActivity : FlutterActivity() {
         val res = pendingResult
         pendingResult = null
         if (resultCode == RESULT_OK && data != null) {
+            CaptureService.lastError = null
             val svc = Intent(this, CaptureService::class.java)
                 .putExtra(CaptureService.EXTRA_RESULT_CODE, resultCode)
                 .putExtra(CaptureService.EXTRA_DATA, data)
