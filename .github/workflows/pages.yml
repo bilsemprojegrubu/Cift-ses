@@ -1,0 +1,60 @@
+name: Site (bilgisayar sürümü)
+
+on:
+  push:
+    paths:
+      - "site/**"
+      - "scripts/web_test.js"
+      - "scripts/ton.html"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Tarayıcı ve sanal ses sistemi kur
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y pulseaudio xvfb
+      - name: Siteyi gerçek Chromium'da test et (3 sanal ses cihazıyla)
+        run: |
+          pulseaudio --start --exit-idle-time=-1 -n -L module-native-protocol-unix \
+            -L "module-null-sink sink_name=varsayilan sink_properties=device.description=Varsayilan" \
+            -L "module-null-sink sink_name=kulaklik1 sink_properties=device.description=Kulaklik1" \
+            -L "module-null-sink sink_name=kulaklik2 sink_properties=device.description=Kulaklik2"
+          sleep 1
+          pactl set-default-sink varsayilan
+          python3 -m http.server 8765 --bind 127.0.0.1 &
+          sleep 1
+          xvfb-run -a node scripts/web_test.js
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Ton Testi</title></head>
+<body><p>440 Hz ton çalıyor (test sayfası)</p>
+<script>
+const ctx = new AudioContext();
+const o = ctx.createOscillator(); const g = ctx.createGain(); g.gain.value = 0.3;
+o.frequency.value = 440; o.connect(g); g.connect(ctx.destination); o.start();
+setInterval(() => { if (ctx.state !== 'running') ctx.resume(); }, 500);
+// Gecikme ölçümü için: sürekli ton yerine her 500 ms'de 30 ms'lik bip.
+window.beepMode = () => {
+  g.gain.cancelScheduledValues(0); g.gain.value = 0;
+  const t0 = ctx.currentTime + 0.1;
+  for (let k = 0; k < 40; k++) {
+    g.gain.setValueAtTime(0.4, t0 + k * 0.5);
+    g.gain.setValueAtTime(0, t0 + k * 0.5 + 0.03);
+  }
+};
+</script></body></html>

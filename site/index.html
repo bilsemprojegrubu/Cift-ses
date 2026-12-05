@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Çift Ses</title>
+<meta name="description" content="Bilgisayarda çalan sesi aynı anda ikinci bir kulaklığa ya da hoparlöre de ver.">
+<style>
+  :root {
+    --bg: #f6f7fb; --card: #ffffff; --text: #1b1d29; --muted: #5d6275;
+    --line: #dfe2ec; --accent: #3f51b5; --accent-text: #ffffff;
+    --ok: #1b7f4b; --warn: #a15c00; --err: #b3261e; --meter: #3f51b5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12131a; --card: #1c1e28; --text: #e9eaf2; --muted: #a2a7ba;
+      --line: #2e3140; --accent: #8c9eff; --accent-text: #0e1030;
+      --ok: #6fd39b; --warn: #f0b45c; --err: #ff8a80; --meter: #8c9eff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px; margin-bottom: 16px;
+  }
+  .card h2 { font-size: 1.05rem; margin: 0 0 8px; }
+  ol { margin: 0; padding-left: 20px; }
+  button {
+    font: inherit; border-radius: 8px; padding: 10px 16px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--card); color: var(--text);
+  }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .dev { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .dev:last-child { border-bottom: 0; }
+  .dev input { width: 18px; height: 18px; }
+  .dev small { color: var(--muted); display: block; }
+  .meter { height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; margin: 8px 0 4px; }
+  .meter > div { height: 100%; width: 0; background: var(--meter); transition: width .1s linear; }
+  .status { margin: 8px 0 0; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); }
+  .hint { color: var(--muted); font-size: .92rem; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Çift Ses</h1>
+  <p class="sub">Bilgisayarda çalan sesi aynı anda ikinci bir kulaklığa ya da hoparlöre de verir.</p>
+
+  <div class="card" id="unsupported" hidden>
+    <h2>Bu tarayıcı desteklemiyor</h2>
+    <p id="unsupported-text"></p>
+  </div>
+
+  <div class="card">
+    <h2>Nasıl kullanılır</h2>
+    <ol>
+      <li>İki kulaklığı/hoparlörü bilgisayara bağla.</li>
+      <li>Aşağıdan sesin <b>ek olarak</b> gideceği çıkışı seç. Bilgisayarın zaten kullandığı çıkışı seçme, orada ses iki kez çalar.</li>
+      <li><b>Başlat</b>'a bas, sesi gelen sekmeyi (ya da Windows'ta tüm ekranı) seç ve <b>"Sesi de paylaş"</b> kutusunu işaretle.</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2>1. Çıkışlar</h2>
+    <div id="devices"><p class="hint">Yükleniyor…</p></div>
+    <div class="row" style="margin-top:8px">
+      <button id="labels">Cihaz adlarını göster</button>
+      <span class="hint">Tarayıcı, cihaz adlarını göstermek için bir kez mikrofon izni ister. Mikrofon kullanılmaz.</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. Başlat</h2>
+    <div class="row">
+      <button class="primary" id="start">Başlat</button>
+      <button id="stop" disabled>Durdur</button>
+    </div>
+    <label class="hint" style="display:flex;gap:8px;align-items:center;margin-top:10px">
+      <input type="checkbox" id="safe"> Çıtırtı olursa: güvenli mod (gecikme biraz artar, bilgisayarı daha az yorar)
+    </label>
+    <div class="meter" aria-label="Yakalanan ses seviyesi"><div id="meter"></div></div>
+    <p class="status" id="status">Hazır.</p>
+    <p class="hint" id="latency"></p>
+  </div>
+
+  <p class="hint">Telefon için bu site çalışmaz, Android uygulamasını kullan:
+    <a href="https://github.com/bilsemprojegrubu/Cift-ses/releases/download/son-surum/cift-ses.apk">APK'yı indir</a>.
+  </p>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const devicesEl = $('devices'), statusEl = $('status'), meterEl = $('meter'), latencyEl = $('latency');
+  const startBtn = $('start'), stopBtn = $('stop');
+  const selected = new Set();
+  let stream = null, contexts = [], analyser = null, raf = 0, latTimer = 0;
+
+  function setStatus(text, cls) { statusEl.textContent = text; statusEl.className = 'status ' + (cls || ''); }
+
+  // Destek kontrolü
+  const isMobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
+  const hasCapture = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+  const hasSink = typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype;
+  if (isMobile || !hasCapture || !hasSink) {
+    $('unsupported').hidden = false;
+    $('unsupported-text').textContent = isMobile
+      ? 'Telefonda tarayıcılar başka uygulamaların sesini yakalayamaz. Android uygulamasını kullan (en alttaki bağlantı).'
+      : 'Bilgisayarda güncel Google Chrome ya da Microsoft Edge kullan. Firefox ve Safari sesi seçilen cihaza gönderemiyor.';
+    startBtn.disabled = true;
+  }
+
+  async function listDevices() {
+    if (!navigator.mediaDevices) return;
+    const all = await navigator.mediaDevices.enumerateDevices();
+    const outs = all.filter((d) => d.kind === 'audiooutput');
+    devicesEl.innerHTML = '';
+    if (!outs.length) { devicesEl.innerHTML = '<p class="hint">Ses çıkışı bulunamadı.</p>'; return; }
+    outs.forEach((d, i) => {
+      const id = d.deviceId;
+      const label = d.label || ('Ses çıkışı ' + (i + 1));
+      const row = document.createElement('label');
+      row.className = 'dev';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.checked = selected.has(id); cb.dataset.id = id;
+      cb.addEventListener('change', () => { cb.checked ? selected.add(id) : selected.delete(id); });
+      const txt = document.createElement('span');
+      txt.textContent = label;
+      if (id === 'default') {
+        const s = document.createElement('small'); s.textContent = 'Sistemin varsayılan çıkışı (ses zaten buradan çalıyor)';
+        txt.appendChild(s);
+      }
+      row.append(cb, txt);
+      devicesEl.appendChild(row);
+    });
+  }
+
+  $('labels').addEventListener('click', async () => {
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      s.getTracks().forEach((t) => t.stop());   // izin yeter, mikrofon kullanılmaz
+      await listDevices();
+    } catch (e) { setStatus('İzin verilmedi: cihaz adları gizli kalacak, yine de numarayla seçebilirsin.', 'warn'); }
+  });
+  if (navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', listDevices);
+  listDevices();
+
+  function meterLoop() {
+    if (!analyser) return;
+    const buf = new Float32Array(analyser.fftSize);
+    analyser.getFloatTimeDomainData(buf);
+    let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+    const rms = Math.sqrt(sum / buf.length);
+    window.__level = rms;   // test için
+    meterEl.style.width = Math.min(100, rms * 800) + '%';
+    if (stream) setStatus(rms > 0.001 ? 'Ses yakalanıyor ve seçili çıkışlara veriliyor.' : 'Ses gelmiyor. Paylaşılan sekmede bir şey çalıyor mu? "Sesi de paylaş" işaretli miydi?', rms > 0.001 ? 'ok' : 'warn');
+    raf = requestAnimationFrame(meterLoop);
+  }
+
+  function showLatency() {
+    const parts = contexts.map((c, i) => {
+      const ms = Math.round(((c.ctx.baseLatency || 0) + (c.ctx.outputLatency || 0)) * 1000);
+      return 'çıkış ' + (i + 1) + ': ' + ms + ' ms';
+    });
+    latencyEl.textContent = parts.length ? 'Çıkış gecikmesi (tarayıcının bildirdiği): ' + parts.join(', ') : '';
+    window.__latency = parts;
+  }
+
+  async function start() {
+    if (!selected.size) { setStatus('Önce en az bir çıkış seç.', 'warn'); return; }
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        systemAudio: 'include',          // Windows'ta tüm ekran paylaşılırsa sistem sesi
+        selfBrowserSurface: 'exclude',   // bu sekmeyi listede gösterme (ses döngüsü olmasın)
+        suppressLocalAudioPlayback: false
+      });
+    } catch (e) { setStatus('Paylaşım iptal edildi.', 'warn'); stream = null; return; }
+
+    const audio = stream.getAudioTracks()[0];
+    // Görüntüye ihtiyacımız yok: kapatınca işlemci yükü düşer.
+    stream.getVideoTracks().forEach((t) => t.stop());
+    if (!audio) { stop(); setStatus('Ses paylaşılmadı. Tekrar başlat ve "Sesi de paylaş" kutusunu işaretle.', 'err'); return; }
+    audio.addEventListener('ended', () => { stop(); setStatus('Paylaşım bitti.', ''); });
+
+    const src = new MediaStream([audio]);
+    for (const id of selected) {
+      try {
+        const ctx = new AudioContext({ latencyHint: $('safe').checked ? 'interactive' : 0 });
+        await ctx.setSinkId(id === 'default' ? '' : id);
+        const node = ctx.createMediaStreamSource(src);
+        node.connect(ctx.destination);
+        if (!analyser) { analyser = ctx.createAnalyser(); analyser.fftSize = 1024; node.connect(analyser); }
+        await ctx.resume();
+        contexts.push({ id, ctx });
+      } catch (e) { setStatus('Bir çıkış açılamadı: ' + e.message, 'err'); }
+    }
+    if (!contexts.length) { stop(); return; }
+    startBtn.disabled = true; stopBtn.disabled = false;
+    meterLoop(); showLatency(); latTimer = setInterval(showLatency, 1000);
+  }
+
+  function stop() {
+    cancelAnimationFrame(raf); clearInterval(latTimer);
+    contexts.forEach((c) => c.ctx.close());
+    contexts = []; analyser = null;
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    stream = null; meterEl.style.width = '0'; window.__level = 0;
+    startBtn.disabled = !(hasCapture && hasSink) || isMobile; stopBtn.disabled = true;
+    latencyEl.textContent = '';
+    setStatus('Durduruldu.', '');
+  }
+
+  startBtn.addEventListener('click', start);
+  stopBtn.addEventListener('click', stop);
+})();
+</script>
+</body>
+</html>

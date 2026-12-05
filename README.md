@@ -3,6 +3,7 @@
 Telefona bağlı **iki ses çıkışından (ör. iki Bluetooth kulaklık) aynı anda** ses çalan uygulama.
 
 ## Durum
+- **Bilgisayar (site):** `site/index.html`. Chrome/Edge'de bir sekmenin (Windows'ta tüm sistemin) sesini yakalayıp seçilen çıkışlara verir. Adres: https://bilsemprojegrubu.github.io/Cift-ses/
 - **Android:** çıkışları listeler, seçilen ikisine test sesi ya da müzik dosyası çalar. **Arka plan modu:** telefondaki diğer uygulamaların sesini yakalayıp seçili çıkışlara verir (Android 10+, bildirimli servis).
 - **Masaüstü (Windows/macOS/Linux):** iskelet hazır, ses yönlendirme henüz yok.
 
