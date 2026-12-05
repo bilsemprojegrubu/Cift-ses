@@ -145,8 +145,8 @@ class CaptureService : Service() {
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                 .build()
             track.setPreferredDevice(device)
-            // Başlangıç: 2 okuma parçası kadar. Takılırsa ayarlayıcı büyütür.
-            track.setBufferSizeInFrames(chunkFrames * 2)
+            // Başlangıç: 3 okuma parçası kadar (baştaki çıtırtıyı önler). Takılırsa ayarlayıcı büyütür.
+            track.setBufferSizeInFrames(chunkFrames * 3)
             tracks.add(track)
             wantedIds.add(id)
         }
@@ -174,6 +174,11 @@ class CaptureService : Service() {
             val lastUnderrun = IntArray(nTr)
             val dropped = LongArray(nTr)
             val maxFrames = IntArray(nTr) { tracks[it].bufferCapacityInFrames }
+            // Bekleme alanı: çıkışa o an sığmayan ses atılmaz, en fazla 1 parça bekletilir.
+            val pendCap = chunkFrames * 2                      // 1 parça (stereo örnek sayısı)
+            val pend = Array(nTr) { ShortArray(pendCap * 2) }
+            val pendLen = IntArray(nTr)
+            val pendEnd = LongArray(nTr)                       // bekleyen son karenin yakalama sırası
             var readFrames = 0L
             var started = false
             var routedLogged = false
@@ -188,13 +193,41 @@ class CaptureService : Service() {
                 readFrames += frames
                 for (i in 0 until nTr) {
                     val t = tracks[i]
-                    // Beklemeden yaz: çıkış doluysa fazlası atılır, gecikme birikmez, diğer kulaklık beklemez.
-                    val w = t.write(buf, 0, n, AudioTrack.WRITE_NON_BLOCKING)
-                    if (w > 0) {
-                        written[i] += w / 2
-                        capOfLast[i] = readFrames - frames + w / 2
+                    val p = pend[i]
+                    // 1) Önce bekleyen sesi yaz (beklemeden: diğer kulaklık beklemez).
+                    if (pendLen[i] > 0) {
+                        val w0 = t.write(p, 0, pendLen[i], AudioTrack.WRITE_NON_BLOCKING)
+                        if (w0 > 0) {
+                            val startCap = pendEnd[i] - pendLen[i] / 2
+                            written[i] += w0 / 2
+                            capOfLast[i] = startCap + w0 / 2
+                            System.arraycopy(p, w0, p, 0, pendLen[i] - w0)
+                            pendLen[i] -= w0
+                        }
                     }
-                    if (w in 0 until n) dropped[i] += (n - w) / 2
+                    // 2) Yeni parça: bekleyen yoksa doğrudan yaz, sığmayanı beklemeye al.
+                    var off = 0
+                    if (pendLen[i] == 0) {
+                        val w = t.write(buf, 0, n, AudioTrack.WRITE_NON_BLOCKING)
+                        if (w > 0) {
+                            written[i] += w / 2
+                            capOfLast[i] = readFrames - frames + w / 2
+                            off = w
+                        }
+                    }
+                    val rest = n - off
+                    if (rest > 0) {
+                        System.arraycopy(buf, off, p, pendLen[i], rest)
+                        pendLen[i] += rest
+                        pendEnd[i] = readFrames
+                    }
+                    // 3) Bekleme alanı 1 parçayı aşarsa en eski sesi at (gecikme sınırlı kalsın).
+                    if (pendLen[i] > pendCap) {
+                        val ex = pendLen[i] - pendCap
+                        System.arraycopy(p, ex, p, 0, pendCap)
+                        pendLen[i] = pendCap
+                        dropped[i] += ex / 2
+                    }
                 }
                 if (!started) {
                     // İlk veri yazıldıktan sonra çal: boş tamponla başlayıp sahte takılma sayılmasın.
