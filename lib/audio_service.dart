@@ -46,4 +46,8 @@ class AudioService {
   /// Yakalanan sesin anlık seviyesi (0.0 - 1.0). 0 ise ses gelmiyor demektir.
   Future<double> captureLevel() async =>
       await _channel.invokeMethod<double>('captureLevel') ?? 0.0;
+
+  /// Ölçülen gerçek ek gecikme (ms). -1 ise henüz ölçülemedi.
+  Future<int> captureLatency() async =>
+      await _channel.invokeMethod<int>('captureLatency') ?? -1;
 }

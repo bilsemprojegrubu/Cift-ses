@@ -13,6 +13,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
+import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -72,9 +73,17 @@ class CaptureService : Service() {
         }, null)
         projection = proj
 
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        // Telefonun kendi ses hızı (genelde 48000). Aynısını kullanınca dönüşüm (ek gecikme + pil) olmaz.
+        val sr = am.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 48000
+        // Ses donanımının bir seferde işlediği parça (burst).
+        val burst = am.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull() ?: 256
+        // Okuma parçası: en az burst, en az ~10 ms. Daha küçüğü işlemciyi boşuna uyandırır.
+        val chunkFrames = maxOf(burst, sr / 100)
+
         val format = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-            .setSampleRate(SAMPLE_RATE)
+            .setSampleRate(sr)
             .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
             .build()
         val config = AudioPlaybackCaptureConfiguration.Builder(proj)
@@ -84,19 +93,19 @@ class CaptureService : Service() {
             .excludeUid(Process.myUid()) // kendi çıkışımızı yakalayıp döngüye girmesin
             .build()
         val minIn = AudioRecord.getMinBufferSize(
-            SAMPLE_RATE, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT
+            sr, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT
         )
+        // Bu sadece kapasite; gecikmeyi küçük parçalarla hızlı okumak belirler.
         val rec = AudioRecord.Builder()
             .setAudioFormat(format)
             .setAudioPlaybackCaptureConfig(config)
-            .setBufferSizeInBytes(minIn * 2)
+            .setBufferSizeInBytes(maxOf(minIn * 2, chunkFrames * 4 * 4))
             .build()
         record = rec
 
-        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         val minOut = AudioTrack.getMinBufferSize(
-            SAMPLE_RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT
+            sr, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT
         )
         deviceIds.forEach { id ->
             val device: AudioDeviceInfo = outs.firstOrNull { it.id == id } ?: return@forEach
@@ -110,42 +119,88 @@ class CaptureService : Service() {
                 .setAudioFormat(
                     AudioFormat.Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(SAMPLE_RATE)
+                        .setSampleRate(sr)
                         .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                         .build()
                 )
-                .setBufferSizeInBytes(minOut * 2)
+                // Kapasite geniş; kullanılan kısım aşağıda küçük başlatılıp gerekirse büyütülür.
+                .setBufferSizeInBytes(maxOf(minOut * 2, chunkFrames * 4 * 8))
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                 .build()
             track.setPreferredDevice(device)
+            // Başlangıç: 2 okuma parçası kadar. Takılırsa ayarlayıcı büyütür.
+            track.setBufferSizeInFrames(chunkFrames * 2)
             tracks.add(track)
             wantedIds.add(id)
         }
         if (tracks.isEmpty()) throw IllegalStateException("Çıkış cihazı bulunamadı")
 
-        val inMs = (minIn * 2) / 4 * 1000 / SAMPLE_RATE
-        val outMs = (minOut * 2) / 4 * 1000 / SAMPLE_RATE
-        Log.i(TAG, "tampon: yakalama=${inMs}ms, çıkış=${outMs}ms, ek gecikme (en fazla)=${inMs + outMs}ms")
+        Log.i(TAG, "ayar: örnek hızı=$sr, burst=$burst, okuma parçası=${chunkFrames * 1000 / sr}ms, " +
+            "başlangıç çıkış tamponu=${tracks[0].bufferSizeInFrames * 1000 / sr}ms")
 
         running = true
         level = 0f
+        latencyMs = -1
         rec.startRecording()
-        tracks.forEach { it.play() }
         worker = Thread {
-            val buf = ShortArray(minIn / 2)
+            // Ses iş parçacığı: takılma olmasın diye yüksek öncelik (pil maliyeti yok, sadece sıra önceliği).
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+            val buf = ShortArray(chunkFrames * 2)
+            val nTr = tracks.size
+            val written = LongArray(nTr)          // her çıkışa kabul edilen toplam kare
+            val capOfLast = LongArray(nTr)        // her çıkışa son yazılan karenin yakalamadaki sırası
+            val baseUnderrun = IntArray(nTr)
+            val lastUnderrun = IntArray(nTr)
+            val dropped = LongArray(nTr)
+            val maxFrames = IntArray(nTr) { tracks[it].bufferCapacityInFrames }
+            var readFrames = 0L
+            var started = false
             var routedLogged = false
             var lastLog = 0L
             val t0 = System.currentTimeMillis()
+            val recTs = AudioTimestamp()
+            val trTs = AudioTimestamp()
             while (running) {
                 val n = rec.read(buf, 0, buf.size)
                 if (n <= 0) continue
-                tracks.forEach { it.write(buf, 0, n) }
+                val frames = n / 2
+                readFrames += frames
+                for (i in 0 until nTr) {
+                    val t = tracks[i]
+                    // Beklemeden yaz: çıkış doluysa fazlası atılır, gecikme birikmez, diğer kulaklık beklemez.
+                    val w = t.write(buf, 0, n, AudioTrack.WRITE_NON_BLOCKING)
+                    if (w > 0) {
+                        written[i] += w / 2
+                        capOfLast[i] = readFrames - frames + w / 2
+                    }
+                    if (w in 0 until n) dropped[i] += (n - w) / 2
+                }
+                if (!started) {
+                    // İlk veri yazıldıktan sonra çal: boş tamponla başlayıp sahte takılma sayılmasın.
+                    tracks.forEach { it.play() }
+                    started = true
+                }
                 var sum = 0.0
                 for (i in 0 until n) sum += buf[i].toDouble() * buf[i]
                 level = (sqrt(sum / n) / 32768.0).toFloat()
+
                 val now = System.currentTimeMillis()
-                if (!routedLogged && now - t0 > 500) {
+                if (now - t0 < 500) {
+                    for (i in 0 until nTr) { baseUnderrun[i] = tracks[i].underrunCount; lastUnderrun[i] = baseUnderrun[i] }
+                    continue
+                }
+                // Ayarlayıcı: takılma olduysa tamponu bir burst büyüt (üst sınır kapasite).
+                for (i in 0 until nTr) {
+                    val t = tracks[i]
+                    val u = t.underrunCount
+                    if (u > lastUnderrun[i]) {
+                        lastUnderrun[i] = u
+                        val target = minOf(t.bufferSizeInFrames + burst, maxFrames[i])
+                        t.setBufferSizeInFrames(target)
+                    }
+                }
+                if (!routedLogged) {
                     routedLogged = true
                     tracks.forEachIndexed { i, t ->
                         Log.i(TAG, "çıkış ${i + 1}: istenen cihaz=${wantedIds[i]} gerçek yönlendirilen=${t.routedDevice?.id}")
@@ -153,7 +208,24 @@ class CaptureService : Service() {
                 }
                 if (now - lastLog > 1000) {
                     lastLog = now
-                    Log.i(TAG, "yakalanan ses seviyesi=$level tampon-bosalma=${tracks.sumOf { it.underrunCount }}")
+                    // Gerçek gecikme: sesin yakalandığı an ile hoparlöre/kulaklığa çıktığı an arası.
+                    var worst = -1
+                    val parts = StringBuilder()
+                    if (rec.getTimestamp(recTs, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
+                        for (i in 0 until nTr) {
+                            if (!tracks[i].getTimestamp(trTs)) continue
+                            val present = trTs.nanoTime + (written[i] - trTs.framePosition) * 1_000_000_000L / sr
+                            val captured = recTs.nanoTime + (capOfLast[i] - recTs.framePosition) * 1_000_000_000L / sr
+                            val ms = ((present - captured) / 1_000_000L).toInt()
+                            if (ms > worst) worst = ms
+                            parts.append(" çıkış${i + 1}=${ms}ms")
+                        }
+                    }
+                    latencyMs = worst
+                    val tb = tracks.joinToString(",") { "${it.bufferSizeInFrames * 1000 / sr}ms" }
+                    val un = (0 until nTr).sumOf { tracks[it].underrunCount - baseUnderrun[it] }
+                    Log.i(TAG, "yakalanan ses seviyesi=$level gecikme-olcum=$worst" +
+                        " |$parts | çıkış tamponu=$tb tampon-bosalma=$un atılan-kare=${dropped.sum()}")
                 }
             }
         }.also { it.start() }
@@ -173,6 +245,7 @@ class CaptureService : Service() {
         tracks.clear()
         wantedIds.clear()
         level = 0f
+        latencyMs = -1
         projection?.stop()
         projection = null
     }
@@ -199,10 +272,11 @@ class CaptureService : Service() {
         const val TAG = "CiftSes"
         /** Son yakalanan ses bloğunun seviyesi (0.0 - 1.0). Arayüz bunu gösterir. */
         @Volatile var level: Float = 0f
+        /** Ölçülen gerçek ek gecikme (ms); -1 = henüz ölçülemedi. */
+        @Volatile var latencyMs: Int = -1
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_DATA = "data"
         const val EXTRA_DEVICE_IDS = "deviceIds"
-        private const val SAMPLE_RATE = 44100
         private const val NOTIF_ID = 1
         private const val CHANNEL_ID = "cift_ses_capture"
     }

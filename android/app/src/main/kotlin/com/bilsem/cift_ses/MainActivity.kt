@@ -68,6 +68,7 @@ class MainActivity : FlutterActivity() {
                     requestPermsThenCapture()
                 }
                 "captureLevel" -> result.success(CaptureService.level.toDouble())
+                "captureLatency" -> result.success(CaptureService.latencyMs)
                 "stopCapture" -> {
                     stopService(Intent(this, CaptureService::class.java))
                     result.success(null)

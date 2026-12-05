@@ -40,6 +40,7 @@ class _HomePageState extends State<HomePage> {
   bool _playing = false;
   bool _capturing = false;
   double _level = 0;
+  int _latency = -1;
   Timer? _levelTimer;
   String? _error;
 
@@ -94,7 +95,13 @@ class _HomePageState extends State<HomePage> {
         _levelTimer?.cancel();
         _levelTimer = Timer.periodic(const Duration(milliseconds: 500), (_) async {
           final l = await _audio.captureLevel();
-          if (mounted) setState(() => _level = l);
+          final ms = await _audio.captureLatency();
+          if (mounted) {
+            setState(() {
+              _level = l;
+              _latency = ms;
+            });
+          }
         });
         setState(() {
           _capturing = true;
@@ -213,6 +220,8 @@ class _HomePageState extends State<HomePage> {
                           Text(_level > 0.001
                               ? 'Ses yakalanıyor'
                               : 'Ses gelmiyor. Bir şey çalmıyor olabilir, durdurup tekrar başlatmayı dene. O uygulama sesini yakalatmıyor da olabilir.'),
+                          if (_latency >= 0)
+                            Text('Ek gecikme: $_latency ms'),
                         ],
                       ],
                     ),

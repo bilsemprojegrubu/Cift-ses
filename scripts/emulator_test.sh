@@ -146,8 +146,19 @@ capture_round() {
   local maxl
   maxl=$(grep -o "yakalanan ses seviyesi=[0-9.eE-]*" logcat_r$n.txt | sed 's/.*=//' | sort -g | tail -1)
   echo "-- Tur $n: en yüksek yakalanan ses seviyesi: ${maxl:-yok}"
-  grep "CiftSes.*ek gecikme" logcat_r$n.txt | tail -1 | sed 's/.*CiftSes *: *//'
-  grep -o "tampon-bosalma=[0-9]*" logcat_r$n.txt | tail -1
+  grep "CiftSes.*ayar:" logcat_r$n.txt | tail -1 | sed 's/.*CiftSes *: *//'
+  echo "-- ölçüm satırları (tur $n) --"
+  grep "CiftSes.*gecikme-olcum" logcat_r$n.txt | tail -4 | sed 's/.*CiftSes *: */   /'
+  python3 - logcat_r$n.txt "$n" <<'PY' && pass "Tur $n: ölçülen ek gecikme eskisinden (244 ms) düşük" || fail "Tur $n: gecikme ölçülemedi ya da düşmedi"
+import re,sys,statistics
+t=open(sys.argv[1],encoding='utf-8',errors='ignore').read()
+v=[int(x) for x in re.findall(r'gecikme-olcum=(-?\d+)',t)]
+v=[x for x in v if x>=0][2:]  # ilk saniyeleri (ısınma) at
+if not v: print('   ölçüm yok'); sys.exit(1)
+m=statistics.median(v)
+print(f'   Tur {sys.argv[2]}: ölçülen ek gecikme medyan={m} ms, en düşük={min(v)}, en yüksek={max(v)}, örnek={len(v)}')
+sys.exit(0 if 0 < m < 244 else 1)
+PY
   python3 -c "import sys; sys.exit(0 if float('${maxl:-0}')>0.01 else 1)" && pass "Tur $n: başka uygulamanın sesi yakalandı (seviye $maxl)" || fail "Tur $n: başka uygulamanın sesi yakalanamadı"
   local r
   r=$(grep "CiftSes.*çıkış 1:" logcat_r$n.txt | tail -1)
