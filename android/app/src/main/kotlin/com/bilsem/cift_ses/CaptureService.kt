@@ -161,20 +161,6 @@ class CaptureService : Service() {
             val t0 = System.currentTimeMillis()
             val recTs = AudioTimestamp()
             val trTs = AudioTimestamp()
-            val drainBuf = ShortArray(chunkFrames * 2)
-            var drained = 0L
-            // Yakalama kuyruğunda bekleyen eski sesi at (beklemeden okur, boşalınca durur).
-            fun drain(): Long {
-                var total = 0L
-                for (k in 0 until 50) {
-                    val d = rec.read(drainBuf, 0, drainBuf.size, AudioRecord.READ_NON_BLOCKING)
-                    if (d <= 0) break
-                    total += d / 2
-                }
-                return total
-            }
-            drained += drain()
-            readFrames += drained
             while (running) {
                 val n = rec.read(buf, 0, buf.size)
                 if (n <= 0) continue
@@ -230,12 +216,6 @@ class CaptureService : Service() {
                         // Yakalama tarafı: son okuduğumuz ses ne kadar önce yakalanmış (kuyruk yaşı).
                         val capSide = ((nowNs - (recTs.nanoTime + (readFrames - recTs.framePosition) * 1_000_000_000L / sr)) / 1_000_000L).toInt()
                         parts.append(" yakalama-tarafi=${capSide}ms")
-                        // Kuyrukta 2 okuma parçasından fazla eski ses birikmişse at.
-                        if (capSide > (chunkFrames * 2000 / sr) + 10) {
-                            val d = drain()
-                            drained += d
-                            readFrames += d
-                        }
                         for (i in 0 until nTr) {
                             if (!tracks[i].getTimestamp(trTs)) continue
                             val present = trTs.nanoTime + (written[i] - trTs.framePosition) * 1_000_000_000L / sr
@@ -250,7 +230,7 @@ class CaptureService : Service() {
                     val tb = tracks.joinToString(",") { "${it.bufferSizeInFrames * 1000 / sr}ms" }
                     val un = (0 until nTr).sumOf { tracks[it].underrunCount - baseUnderrun[it] }
                     Log.i(TAG, "yakalanan ses seviyesi=$level gecikme-olcum=$worst" +
-                        " |$parts | çıkış tamponu=$tb tampon-bosalma=$un atılan-kare=${dropped.sum()} kuyruktan-atilan=$drained")
+                        " |$parts | çıkış tamponu=$tb tampon-bosalma=$un atılan-kare=${dropped.sum()}")
                 }
             }
         }.also { it.start() }

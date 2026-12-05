@@ -111,6 +111,7 @@ probe() {
 capture_round() {
   local n=$1
   echo "== Yakalama turu $n =="
+  adb shell pidof $APP >/dev/null || { fail "Tur $n: uygulama süreci yok (çökmüş)"; adb logcat -d | grep -E -A15 "Fatal signal|FATAL|ANR in" | head -40; }
   adb logcat -c
   tap "Telefonun sesini yakala"
   sleep 4
@@ -199,7 +200,7 @@ sys.exit(0 if ok else 1)
 PY
 
 adb logcat -d > logcat3.txt; cat logcat_r1.txt logcat_r2.txt logcat_r3.txt logcat_p1.txt logcat_p2.txt logcat2.txt logcat3.txt > logcat_all.txt
-if grep -q "FATAL EXCEPTION" logcat_all.txt; then fail "Çökme var"; grep -A25 "FATAL EXCEPTION" logcat_all.txt | head -40; else pass "Çökme yok"; fi
+if grep -q -E "FATAL EXCEPTION|Fatal signal|ANR in com.bilsem" logcat_all.txt; then fail "Çökme/donma var"; grep -A25 -E "FATAL EXCEPTION|Fatal signal|ANR in com.bilsem" logcat_all.txt | head -50; else pass "Çökme ve donma yok"; fi
 
 echo "== ÖZET: $FAILS başarısız =="
 [ "$FAILS" -eq 0 ]
