@@ -5,19 +5,55 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Çift Ses</title>
 <meta name="description" content="Bilgisayarda çalan sesi aynı anda ikinci bir kulaklığa ya da hoparlöre de ver.">
+<script>
+  // Kayıtlı tema/renk seçimini sayfa çizilmeden uygula (yanıp sönme olmasın).
+  try {
+    var t = localStorage.getItem('ciftses-tema'), c = localStorage.getItem('ciftses-renk');
+    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    if (c) document.documentElement.dataset.accent = c;
+  } catch (e) {}
+</script>
 <style>
+  /* Renk seçenekleri: her biri açık ve koyu tema için ayrı ton */
+  :root { --a-l: #3f51b5; --a-d: #8c9eff; }
+  :root[data-accent="yesil"]   { --a-l: #1b7f4b; --a-d: #6fd39b; }
+  :root[data-accent="turuncu"] { --a-l: #b45309; --a-d: #f6ad55; }
+  :root[data-accent="pembe"]   { --a-l: #b4235f; --a-d: #f48fb1; }
+  :root[data-accent="mor"]     { --a-l: #6d28d9; --a-d: #c4a7ff; }
+
+  /* Açık tema (varsayılan) */
   :root {
     --bg: #f6f7fb; --card: #ffffff; --text: #1b1d29; --muted: #5d6275;
-    --line: #dfe2ec; --accent: #3f51b5; --accent-text: #ffffff;
-    --ok: #1b7f4b; --warn: #a15c00; --err: #b3261e; --meter: #3f51b5;
+    --line: #dfe2ec; --accent: var(--a-l); --accent-text: #ffffff;
+    --ok: #1b7f4b; --warn: #a15c00; --err: #b3261e; --meter: var(--accent);
+    color-scheme: light;
   }
+  /* Koyu tema: sistem koyuysa (kullanıcı "Açık" seçmediyse) ya da kullanıcı "Koyu" seçtiyse */
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme="light"]) {
       --bg: #12131a; --card: #1c1e28; --text: #e9eaf2; --muted: #a2a7ba;
-      --line: #2e3140; --accent: #8c9eff; --accent-text: #0e1030;
-      --ok: #6fd39b; --warn: #f0b45c; --err: #ff8a80; --meter: #8c9eff;
+      --line: #2e3140; --accent: var(--a-d); --accent-text: #10121c;
+      --ok: #6fd39b; --warn: #f0b45c; --err: #ff8a80; color-scheme: dark;
     }
   }
+  :root[data-theme="dark"] {
+    --bg: #12131a; --card: #1c1e28; --text: #e9eaf2; --muted: #a2a7ba;
+    --line: #2e3140; --accent: var(--a-d); --accent-text: #10121c;
+    --ok: #6fd39b; --warn: #f0b45c; --err: #ff8a80; color-scheme: dark;
+  }
+
+  /* Görünüm seçici */
+  .look { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 0 0 20px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 6px 12px; background: var(--card); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+  .swatches { display: inline-flex; gap: 8px; }
+  .sw {
+    width: 28px; height: 28px; padding: 0; border-radius: 50%;
+    border: 2px solid var(--card); outline: 1px solid var(--line); background: var(--sw);
+  }
+  .sw[aria-pressed="true"] { outline: 3px solid var(--text); }
   * { box-sizing: border-box; }
   body {
     margin: 0; background: var(--bg); color: var(--text);
@@ -55,6 +91,21 @@
 <main>
   <h1>Çift Ses</h1>
   <p class="sub">Bilgisayarda çalan sesi aynı anda ikinci bir kulaklığa ya da hoparlöre de verir.</p>
+
+  <div class="look" aria-label="Görünüm">
+    <div class="seg" role="group" aria-label="Tema">
+      <button data-theme-btn="system">Sistem</button>
+      <button data-theme-btn="light">Açık</button>
+      <button data-theme-btn="dark">Koyu</button>
+    </div>
+    <div class="swatches" role="group" aria-label="Renk">
+      <button class="sw" data-accent-btn="mavi" title="Mavi" aria-label="Mavi" style="--sw:#3f51b5"></button>
+      <button class="sw" data-accent-btn="yesil" title="Yeşil" aria-label="Yeşil" style="--sw:#1b7f4b"></button>
+      <button class="sw" data-accent-btn="turuncu" title="Turuncu" aria-label="Turuncu" style="--sw:#d97706"></button>
+      <button class="sw" data-accent-btn="pembe" title="Pembe" aria-label="Pembe" style="--sw:#d63384"></button>
+      <button class="sw" data-accent-btn="mor" title="Mor" aria-label="Mor" style="--sw:#7c3aed"></button>
+    </div>
+  </div>
 
   <div class="card" id="unsupported" hidden>
     <h2>Bu tarayıcı desteklemiyor</h2>
@@ -101,6 +152,28 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
+
+  // --- Görünüm (tema + renk), seçim tarayıcıda hatırlanır ---
+  const root = document.documentElement;
+  const save = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} };
+  function paintLook() {
+    const t = root.dataset.theme || 'system', c = root.dataset.accent || 'mavi';
+    document.querySelectorAll('[data-theme-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeBtn === t)));
+    document.querySelectorAll('[data-accent-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.accentBtn === c)));
+  }
+  document.querySelectorAll('[data-theme-btn]').forEach((b) => b.addEventListener('click', () => {
+    const t = b.dataset.themeBtn;
+    if (t === 'system') { delete root.dataset.theme; save('ciftses-tema', null); }
+    else { root.dataset.theme = t; save('ciftses-tema', t); }
+    paintLook();
+  }));
+  document.querySelectorAll('[data-accent-btn]').forEach((b) => b.addEventListener('click', () => {
+    const c = b.dataset.accentBtn;
+    if (c === 'mavi') { delete root.dataset.accent; save('ciftses-renk', null); }
+    else { root.dataset.accent = c; save('ciftses-renk', c); }
+    paintLook();
+  }));
+  paintLook();
   const devicesEl = $('devices'), statusEl = $('status'), meterEl = $('meter'), latencyEl = $('latency');
   const startBtn = $('start'), stopBtn = $('stop');
   const selected = new Set();

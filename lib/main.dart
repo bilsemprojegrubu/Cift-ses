@@ -4,29 +4,41 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'audio_service.dart';
+import 'theme_settings.dart';
 
-void main() => runApp(const CiftSesApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final settings = ThemeSettings();
+  await settings.load();
+  runApp(CiftSesApp(settings: settings));
+}
 
 class CiftSesApp extends StatelessWidget {
-  const CiftSesApp({super.key});
+  final ThemeSettings settings;
+  const CiftSesApp({super.key, required this.settings});
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Çift Ses',
-      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      darkTheme: ThemeData(
-        colorSchemeSeed: Colors.indigo,
-        brightness: Brightness.dark,
-        useMaterial3: true,
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => MaterialApp(
+        title: 'Çift Ses',
+        themeMode: settings.mode,
+        theme: ThemeData(colorSchemeSeed: settings.color, useMaterial3: true),
+        darkTheme: ThemeData(
+          colorSchemeSeed: settings.color,
+          brightness: Brightness.dark,
+          useMaterial3: true,
+        ),
+        home: HomePage(settings: settings),
       ),
-      home: const HomePage(),
     );
   }
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  final ThemeSettings settings;
+  const HomePage({super.key, required this.settings});
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -144,6 +156,11 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(
         title: const Text('Çift Ses'),
         actions: [
+          IconButton(
+            tooltip: 'Tema',
+            onPressed: () => showThemeSheet(context, widget.settings),
+            icon: const Icon(Icons.palette_outlined),
+          ),
           if (AudioService.supported)
             IconButton(
               tooltip: 'Cihazları yenile',

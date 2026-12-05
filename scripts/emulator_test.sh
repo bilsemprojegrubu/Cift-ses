@@ -202,6 +202,39 @@ print('   | iki GERÇEK çıkış bu emülatörde yok; sadece hoparlör yönlend
 sys.exit(0 if ok else 1)
 PY
 
+echo "== Tema: koyu + pembe seç, uygulamayı kapatıp aç, hatırlanıyor mu =="
+# Ekranın ortasındaki pikselin parlaklığı (0-255). screencap ham çıktısı: başlık + RGBA.
+brightness() {
+  adb exec-out screencap > shot.raw
+  python3 - <<'PY'
+import struct
+d=open('shot.raw','rb').read()
+w,h,f=struct.unpack('<III',d[:12])
+hdr=16 if (len(d)-16)==w*h*4 else 12
+v=[]
+for yy in range(15,95,5):
+  for xx in range(5,100,10):
+    i=hdr+((h*yy//100)*w+(w*xx//100))*4
+    v.append(int(0.299*d[i]+0.587*d[i+1]+0.114*d[i+2]))
+v.sort(); print(v[len(v)//2])
+PY
+}
+adb shell input keyevent 4; sleep 1
+adb shell am start -n $APP/.MainActivity >/dev/null; sleep 3
+B0=$(brightness); echo "   | önce parlaklık: $B0"
+tap "Tema"; sleep 2
+tap "Koyu"; sleep 1
+tap "Pembe"; sleep 1
+adb shell input keyevent 4; sleep 1
+adb shell am force-stop $APP; sleep 2
+adb shell am start -n $APP/.MainActivity >/dev/null; sleep 4
+B1=$(brightness); echo "   | yeniden açıldıktan sonra parlaklık: $B1"
+show
+if [ -n "$B1" ] && [ "$B1" -lt 80 ] && [ "${B0:-0}" -gt 150 ]; then pass "Koyu tema seçildi ve uygulama kapatılıp açılınca hatırlandı"; else fail "Tema hatırlanmadı (önce=$B0 sonra=$B1)"; fi
+tap "Tema"; sleep 2; tap "Açık"; sleep 1; adb shell input keyevent 4; sleep 1
+B2=$(brightness); echo "   | açık temaya dönünce parlaklık: $B2"
+[ -n "$B2" ] && [ "$B2" -gt 150 ] && pass "Açık temaya geri dönüldü" || fail "Açık temaya dönülemedi ($B2)"
+
 adb logcat -d > logcat3.txt; cat logcat_r1.txt logcat_r2.txt logcat_r3.txt logcat_p1.txt logcat_p2.txt logcat2.txt logcat3.txt > logcat_all.txt
 if grep -q -E "FATAL EXCEPTION|Fatal signal|ANR in com.bilsem" logcat_all.txt; then fail "Çökme/donma var"; grep -A25 -E "FATAL EXCEPTION|Fatal signal|ANR in com.bilsem" logcat_all.txt | head -50; else pass "Çökme ve donma yok"; fi
 
