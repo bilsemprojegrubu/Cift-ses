@@ -84,6 +84,9 @@
   .status { margin: 8px 0 0; }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); }
   .hint { color: var(--muted); font-size: .92rem; }
+  .lat { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .lat b { font-size: 1.25rem; }
+  .lat small { display: block; margin-top: 4px; color: var(--muted); }
   a { color: var(--accent); }
 </style>
 </head>
@@ -141,7 +144,7 @@
     </label>
     <div class="meter" aria-label="Yakalanan ses seviyesi"><div id="meter"></div></div>
     <p class="status" id="status">Hazır.</p>
-    <p class="hint" id="latency"></p>
+    <div class="lat" id="latency" hidden></div>
   </div>
 
   <p class="hint">Telefon için bu site çalışmaz, Android uygulamasını kullan:
@@ -241,12 +244,14 @@
   }
 
   function showLatency() {
-    const parts = contexts.map((c, i) => {
-      const ms = Math.round(((c.ctx.baseLatency || 0) + (c.ctx.outputLatency || 0)) * 1000);
-      return 'çıkış ' + (i + 1) + ': ' + ms + ' ms';
-    });
-    latencyEl.textContent = parts.length ? 'Çıkış gecikmesi (tarayıcının bildirdiği): ' + parts.join(', ') : '';
-    window.__latency = parts;
+    const ms = contexts.map(c => Math.round(((c.ctx.baseLatency || 0) + (c.ctx.outputLatency || 0)) * 1000));
+    window.__latency = ms.map((m, i) => 'çıkış ' + (i + 1) + ': ' + m + ' ms');
+    if (!ms.length) { latencyEl.hidden = true; latencyEl.hidden = true; latencyEl.textContent = ''; return; }
+    latencyEl.hidden = false;
+    const rows = ms.map((m, i) => 'Çıkış ' + (i + 1) + ': <b>' + m + ' ms</b>').join(' &nbsp;·&nbsp; ');
+    const diff = ms.length > 1 ? ' &nbsp;·&nbsp; Aradaki fark: <b>' + Math.abs(ms[0] - ms[1]) + ' ms</b>' : '';
+    latencyEl.innerHTML = 'Gecikme (tarayıcının bildirdiği) — ' + rows + diff +
+      '<small>Bluetooth, sürücü (ör. Dolby) ve kulaklığın kendi gecikmesi buna dahil olmayabilir; gerçek gecikme bundan fazla olabilir.</small>';
   }
 
   async function start() {
@@ -291,7 +296,7 @@
     if (stream) stream.getTracks().forEach((t) => t.stop());
     stream = null; meterEl.style.width = '0'; window.__level = 0;
     startBtn.disabled = !(hasCapture && hasSink) || isMobile; stopBtn.disabled = true;
-    latencyEl.textContent = '';
+    latencyEl.hidden = true; latencyEl.textContent = '';
     setStatus('Durduruldu.', '');
   }
 
